@@ -8,16 +8,17 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-0394de.svg?labelColor=1e1b1b)](https://deepwiki.com/carlosplanchon/asterpipe)
 
-An Android phone's GNSS in a local `gpsd`, over the Bluetooth network (PAN). It is there to
-log a position reference next to Enodia's scans without joining the laptop's Wi-Fi to any
-network, and without turning the phone into a hotspot.
+Asterpipe turns your Android phone into a wireless GNSS receiver for Linux over Bluetooth PAN. It delivers validated NMEA data to a local gpsd instance without requiring a Wi-Fi connection or altering your system's default network routes.
+
+It handles Bluetooth connectivity, automatic reconnection, network isolation, NMEA normalization, diagnostics, and timestamped GNSS logging.
 
 ```text
 phone      GNSS → gpsdRelay ──UDP to the broadcast address──┐
                                                             │  Bluetooth PAN
 laptop     bnep0 ◄──────────────────────────────────────────┘
            asterpipe: checks each sentence and ends it with CRLF
-             └─► gpsd on 127.0.0.1:2947 ─► gpspipe, cgps, --log gps.jsonl
+             └─► gpsd on 127.0.0.1:2947 ─┬─► cgps, gpspipe, other gpsd clients
+                                         └─► Asterpipe's optional JSONL log
 ```
 
 ## Why not by hand
@@ -52,7 +53,7 @@ uv tool install asterpipe
 ```
 
 `uv tool upgrade asterpipe` follows new releases. To work on asterpipe itself, see
-"Development", at the end.
+[Development](#development).
 
 ## The first time
 
@@ -118,9 +119,11 @@ uv tool install asterpipe
    So do this step with `asterpipe up` running, after it shows the laptop's IP: then it
    names the address to pick (the interface is usually `bt-pan`).
 
-## Every outing
+## Everyday use
 
-On the phone: location and Bluetooth tethering on (where: step 1 above). On the laptop:
+Turn on location and Bluetooth tethering on the phone (see [step 1](#the-first-time)).
+On the laptop, run `asterpipe up` for a live feed. Add `--log` and a filename to record
+the session as well.
 
 ```bash
 asterpipe up --log gps.jsonl
@@ -148,14 +151,9 @@ The last line is rewritten in place. Ctrl+C closes the PAN (if asterpipe opened 
 gpsd and sums up the session. If Bluetooth drops, it reconnects on its own. If no data
 arrives, it says what to check.
 
-In another terminal, Enodia as usual:
-
-```bash
-enodia --sweep busy --log walk.jsonl
-```
-
-`asterpipe status` shows how it is going, from any terminal. While it runs, `cgps -s`,
-`gpspipe -w` and any other gpsd client work against `127.0.0.1:2947`.
+Connect any gpsd client to `127.0.0.1:2947`. In another terminal, run `cgps -s` to see
+the current fix or `gpspipe -w` to stream JSON reports. Use `asterpipe status` to check
+the Bluetooth connection and the incoming data.
 
 With `asterpipe up` running, `asterpipe doctor` also checks the session itself: that
 systemd-networkd configures the PAN with asterpipe's file (a `.network` file that sorts
@@ -169,48 +167,36 @@ they are off whenever the output goes to a file or a pipe.
 
 ## The logs
 
-- **`--log gps.jsonl`**: every TPV report from gpsd, as is, plus `received`: the local
-  arrival time, with milliseconds and offset, in the same format as Enodia's `time`.
-  `time` is the GNSS time, in UTC. Some TPVs have no fix (`mode` 1), and the first one may
-  have no `time`, because gpsd does not know the date yet. `--log-sky` adds the SKY reports
-  (satellites and DOP).
-- **`--raw nmea.txt`**: every NMEA sentence received, after its arrival time and a tab.
+- **`--log gps.jsonl`** appends one JSON object per gpsd TPV report. Asterpipe adds
+  `received`, the local arrival time with milliseconds and a UTC offset. The `time` field
+  gives the GNSS time in UTC. Some reports have no fix (`mode` 1), and the first may
+  lack `time` until gpsd knows the date.
+- **`--log-sky`** includes SKY reports (satellites and DOP) in the same log.
+- **`--raw nmea.txt`** appends each NMEA sentence preceded by its arrival time and a tab.
 
-The positions with a fix:
+This `jq` command lists only reports with a position fix.
 
 ```bash
 jq -c 'select(.mode >= 2) | {received, time, lat, lon, eph}' gps.jsonl
 ```
 
-To match them with Enodia, compare in UTC, and by `time`. Enodia stores its `time` to the
-second, in local time, from the laptop's clock, so the match needs that clock synchronized
-(`doctor` checks it). `received` comes from the same clock and would not need it, but it
-carries the lag, which can be several seconds when the phone sends in bursts (see below).
-At walking pace, one second is about 1.4 m. The phone's GPS is a reference, not the truth: in
-a city it is off by several metres (see `eph`).
+**Geotagging measurements.** To match a sensor reading to a position, convert the
+reading's timestamp to UTC and compare it with `time`. Synchronize the clock that
+timestamps the readings. If you record them on the laptop, `asterpipe doctor` checks
+that clock. At walking pace, a one-second mismatch can shift a reading by about 1.4 m.
+The fix itself may be off by several metres. Check `eph` for the estimated horizontal
+error when available.
 
-Enodia does that match for the crossings in its notebook, and writes a second notebook with
-where the GPS was as each one was passed:
+**Lag.** The difference between `received` and `time` includes delays on the phone,
+over Bluetooth and in gpsd. While `asterpipe up` runs, `asterpipe status` and
+`asterpipe doctor` show the median lag for up to 60 recent fixes. If the laptop's
+clock is out of sync, the reported lag includes that clock error.
 
-```bash
-enodia --geotag walk.jsonl notebook.txt gps.jsonl
-```
-
-It checks the laptop's clock with `received`, reads several reports of one GNSS time as one
-position, and refuses a corner whose passes disagree.
-
-**The lag.** A position reaches the log some time after its GNSS `time`: the phone, gpsdRelay,
-Bluetooth and gpsd all take their share. `asterpipe status` and `asterpipe doctor` show it
-while `up` runs: the median of `received` minus `time` over the last minute of positions.
-Matched by `received`, positions are that much late; matched by `time`, they are not, but that
-needs the laptop's clock synchronized (`doctor` checks it). Without a synchronized clock, the
-lag shown includes the clock's error.
-
-**Bursts.** When Android saves battery, it holds gpsdRelay's NMEA back and then sends several
-seconds of it at once: the lag goes up and down, from almost nothing to several seconds.
-`doctor` calls that "Positions arrive in bursts", and says how to lift gpsdRelay's battery
-limits; `asterpipe phone` says it too. The positions are still right by `time`, and one
-per second: the rate is measured by GNSS time, not by when they arrive.
+**Bursts.** Android's battery restrictions can delay several seconds of NMEA data and
+deliver it all at once. The fixes keep their original GNSS timestamps, so Asterpipe
+uses `time` to measure the fix rate. If `asterpipe doctor` reports "Positions arrive in
+bursts", it explains how to lift the restrictions for gpsdRelay. You can also find
+those steps in `asterpipe phone`.
 
 ## TCP mode
 
@@ -295,9 +281,8 @@ That phone sent its NMEA in bursts, between 0.15 and 14 s late (see "Bursts", ab
 - tethering without mobile data;
 - whether lifting gpsdRelay's battery limits stops the bursts;
 - whether your phone delivers its NMEA with or without CRLF;
-- how much Bluetooth affects the Wi-Fi scans. The MT7921 is a combined Wi-Fi + Bluetooth
-  chip, so it is worth measuring: for example, 10 minutes in the same spot with the PAN up
-  and 10 without, counting the 2.4 GHz networks per scan.
+- how Bluetooth traffic affects Wi-Fi scans on a shared Wi-Fi and Bluetooth chip
+  such as the MT7921.
 
 ## Uninstall
 
@@ -324,3 +309,9 @@ then apply without reinstalling.
 The integration tests need `gpsd` and `dbus-daemon`; without them, they are skipped. The
 `ASTERPIPE_DBUS` variable (`SESSION` or a bus address) exists for those tests: it makes
 asterpipe talk to the simulated BlueZ instead of the system's.
+
+## Origins
+
+Asterpipe was originally developed to provide an independent GNSS reference for [Enodia](https://github.com/carlosplanchon/enodia), a Wi-Fi-based positioning system, while keeping the laptop's wireless interface available for radio surveying.
+
+Asterpipe is a standalone tool and does not require Enodia.
