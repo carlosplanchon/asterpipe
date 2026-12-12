@@ -49,11 +49,11 @@ gpsdRelay 2.2's source code, gpsd 3.28 and this machine:
 ## Install
 
 ```bash
-git clone https://github.com/carlosplanchon/asterpipe
-uv tool install ./asterpipe
+uv tool install asterpipe
 ```
 
-To pick up code changes without reinstalling: `uv tool install -e ./asterpipe`.
+`uv tool upgrade asterpipe` follows new releases. To work on asterpipe itself, see
+"Development", at the end.
 
 ## The first time
 
@@ -297,10 +297,17 @@ uv tool uninstall asterpipe
 ## Development
 
 ```bash
+git clone https://github.com/carlosplanchon/asterpipe
+cd asterpipe
 uv sync
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
+uv run ty check asterpipe
 ```
+
+`uv run asterpipe` runs the clone's code. For the installed `asterpipe` to run it too, also
+under `sudo`, install the clone in its place, editable: `uv tool install -e .`. Code changes
+then apply without reinstalling.
 
 The integration tests need `gpsd` and `dbus-daemon`; without them, they are skipped. The
 `ASTERPIPE_DBUS` variable (`SESSION` or a bus address) exists for those tests: it makes
