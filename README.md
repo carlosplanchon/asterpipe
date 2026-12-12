@@ -277,10 +277,23 @@ Tested on this machine (`uv run pytest`):
 - the whole Bluetooth cycle (refused attempt, connection, drop, reconnection and close)
   against a simulated BlueZ on a private D-Bus bus (`tests/fake_bluez.py`).
 
+**Tested with a phone**, a Redmi Note 13 Pro 5G (HyperOS 3.0.304.0), with gpsdRelay over
+UDP broadcast:
+
+- the PAN, asked of BlueZ without sudo;
+- `bnep0` keeping its name with the `.link` file. Before that file existed, udev renamed it
+  to `enp0s20f0u10` (see Troubleshooting);
+- the address over DHCP, with no default route and no DNS through the phone;
+- the UDP through the `asterpipe` firewalld zone;
+- the NMEA into gpsd, up to a 3D fix.
+
+That phone sent its NMEA in bursts, between 0.15 and 14 s late (see "Bursts", above).
+
 **Not tested with hardware**:
 
-- the PAN with a real phone;
+- TCP mode with a phone;
 - tethering without mobile data;
+- whether lifting gpsdRelay's battery limits stops the bursts;
 - whether your phone delivers its NMEA with or without CRLF;
 - how much Bluetooth affects the Wi-Fi scans. The MT7921 is a combined Wi-Fi + Bluetooth
   chip, so it is worth measuring: for example, 10 minutes in the same spot with the PAN up
