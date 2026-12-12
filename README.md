@@ -1,6 +1,6 @@
 # asterpipe
 
-![The asterpipe banner: GNSS over Bluetooth for Linux, beside an engraving of a woman holding an armillary sphere up to a satellite.](https://raw.githubusercontent.com/carlosplanchon/asterpipe/main/assets/banner.jpg)
+![The asterpipe banner: GNSS over Bluetooth for Linux, beside an engraving of a woman holding an armillary sphere up to a satellite.](https://raw.githubusercontent.com/carlosplanchon/asterpipe/main/assets/asterpipe_banner.jpg)
 
 [![tests](https://github.com/carlosplanchon/asterpipe/actions/workflows/tests.yml/badge.svg)](https://github.com/carlosplanchon/asterpipe/actions/workflows/tests.yml)
 [![PyPI version](https://img.shields.io/pypi/v/asterpipe.svg)](https://pypi.org/project/asterpipe/)
@@ -20,19 +20,18 @@ laptop     bnep0 ◄────────────────────
              └─► gpsd on 127.0.0.1:2947 ─► gpspipe, cgps, --log gps.jsonl
 ```
 
-## Why not the guide as written
+## Why not by hand
 
-The guide this started from (gpsdRelay → PAN → gpsd) had gaps. They were checked against
-gpsdRelay 2.2's source code, gpsd 3.28 and this machine:
+By hand, gpsdRelay → PAN → gpsd looks like a few commands, but each one has a gap:
 
-| The guide | What happens | What asterpipe does |
+| By hand | What happens | What asterpipe does |
 |---|---|---|
-| UDP to the laptop's fixed IP | The phone's DHCP can change it | Uses gpsdRelay's "Select broadcast" (`BCAST:<interface>`) and listens on every address |
-| `gpsd udp://192.168.44.100:5000` | It listens on that IP only, so it gets no broadcasts | gpsd listens on loopback, and asterpipe forwards the NMEA to it |
-| Nothing about the firewall | firewalld puts `bnep0` in `public`, which rejects the UDP. tcpdump still shows the packets | `setup` creates the `asterpipe` zone, which on `bnep0` only opens the relay's UDP port |
-| `dhcpcd` | Not installed; systemd-networkd runs the network | `setup` adds a `.network` file for `bnep*`: an address over DHCP, with no default route, no DNS and no IPv6 |
-| "NMEA source: Native NMEA" | There is no such option | Uses "NMEA relaying" on and "NMEA generation" off (`asterpipe phone`) |
-| Relays the NMEA as is | If Android delivers it without CRLF, gpsd gets not a single position out of it (tested: 0 TPV) | Finds each sentence by its shape, validates the checksum and forwards it ending in CRLF |
+| The laptop's IP as gpsdRelay's destination | The phone's DHCP can change it | Uses gpsdRelay's "Select broadcast" (`BCAST:<interface>`) and listens on every address |
+| `gpsd udp://<laptop's IP>:5000` | It listens on that IP only, so it gets no broadcasts | gpsd listens on loopback, and asterpipe forwards the NMEA to it |
+| Leaving the firewall as it is | firewalld puts `bnep0` in `public`, which rejects the UDP. tcpdump still shows the packets | `setup` creates the `asterpipe` zone, which on `bnep0` only opens the relay's UDP port |
+| `dhcpcd bnep0` | By default it also takes the phone's default route and DNS, so the laptop's traffic can go out through the phone and its mobile data | `setup` adds a `.network` file for `bnep*`: an address over DHCP, with no default route, no DNS and no IPv6 |
+| gpsdRelay's two NMEA options | "NMEA generation" makes up its own sentences: only `$GPRMC`, without altitude or accuracy | "NMEA relaying" on and "NMEA generation" off (`asterpipe phone`) |
+| gpsd reading gpsdRelay's NMEA directly | If Android delivers it without CRLF, gpsd gets not a single position out of it (tested: 0 TPV) | Finds each sentence by its shape, validates the checksum and forwards it ending in CRLF |
 | `sudo bt-network` in another terminal | Neither sudo nor bluez-tools is needed | Asks BlueZ for the PAN over D-Bus, holds it, reconnects it if it drops and closes it on exit |
 
 ## Requirements
