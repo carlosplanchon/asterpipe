@@ -6,7 +6,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/asterpipe.svg)](https://pypi.org/project/asterpipe/)
 [![Python versions](https://img.shields.io/pypi/pyversions/asterpipe.svg)](https://pypi.org/project/asterpipe/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/carlosplanchon/asterpipe)
+[![DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-0394de.svg?labelColor=1e1b1b)](https://deepwiki.com/carlosplanchon/asterpipe)
 
 An Android phone's GNSS in a local `gpsd`, over the Bluetooth network (PAN). It is there to
 log a position reference next to Enodia's scans without joining the laptop's Wi-Fi to any
