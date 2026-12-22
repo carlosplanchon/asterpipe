@@ -6,7 +6,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-from asterpipe import bluez, net, runtime, system_setup, texts
+from asterpipe import bluez, clock, net, runtime, system_setup, texts
 from asterpipe.gpsd import STOP_SYSTEM_GPSD, find_gpsd, install_step
 from asterpipe.style import Style
 
@@ -343,7 +343,7 @@ def _firewall(report: Report, args) -> None:
 
 
 def _clock(report: Report) -> bool | None:
-    synchronized = net.clock_synchronized()
+    synchronized = clock.synchronized()
     if synchronized:
         report.add(OK, "Clock synchronized: the laptop's times line up with GNSS time.")
     elif synchronized is False:

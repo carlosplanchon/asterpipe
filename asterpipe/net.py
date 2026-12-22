@@ -154,13 +154,6 @@ def unit_active(unit: str) -> bool:
     return done is not None and done.returncode == 0
 
 
-def clock_synchronized() -> bool | None:
-    done = _run(["timedatectl", "show", "--property=NTPSynchronized", "--value"])
-    if done is None or done.returncode != 0:
-        return None
-    return done.stdout.strip() == "yes"
-
-
 def firewalld_zone_of(interface: str) -> str | None:
     """The interface's firewalld zone, or None (firewalld answers this without root)."""
     done = _run(["firewall-cmd", f"--get-zone-of-interface={interface}"])
