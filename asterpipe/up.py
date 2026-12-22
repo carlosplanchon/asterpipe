@@ -17,7 +17,7 @@ import time
 from collections import deque
 from dataclasses import asdict, dataclass, field
 
-from asterpipe import __version__, bluez, net, runtime, system_setup, texts
+from asterpipe import __version__, bluez, clock, net, runtime, system_setup, texts
 from asterpipe.console import SEPARATOR, Console
 from asterpipe.feed import FeedStats, TcpFeed, UdpFeed
 from asterpipe.gpsd import STOP_SYSTEM_GPSD, GpsdProcess, GpsdWatcher, find_gpsd, install_step
@@ -29,6 +29,7 @@ FIX_LOST = 10.0  # seconds without a fix, after having one, before saying so
 NO_IP = 15.0  # seconds with the PAN up and no address before saying so
 POSITION_SAMPLES = 60  # recent positions behind the rate and the lag: a minute at 1 Hz
 RESTART = 60.0  # a GNSS time this far behind the last one starts over: not a repeat
+CLOCK_EVERY = 60.0  # seconds between the clock's entries in the log
 
 
 class Stop(Exception):
@@ -155,6 +156,10 @@ class Session:
 
         self.log = None
         self.raw = None
+        self.boot_id = clock.boot_id()
+        self.clock = clock.ClockWatch()
+        self.synchronized: bool | None = True  # until a check says otherwise: nothing to say
+        self.next_clock_check = 0.0
 
         self.first_data_at: float | None = None
         self.silence_warned = False
@@ -277,6 +282,8 @@ class Session:
                 steps.callback(runtime.clear_status)
                 steps.callback(self._close_files)
                 if self.gpsd is not None:
+                    steps.callback(self._log_clock)
+                if self.gpsd is not None:
                     steps.callback(self.gpsd.stop)
                 steps.callback(self._close_pan)
         finally:
@@ -319,6 +326,7 @@ class Session:
             self._tick_address(now)
             self._tick_tcp(now)
             self._tick_gpsd(now)
+            self._tick_clock(now)
             self._tick_hints(now)
             self._show(now)
             readable = [
@@ -677,6 +685,9 @@ class Session:
         fix.lat, fix.lon = report.get("lat"), report.get("lon")
         fix.eph, fix.time = report.get("eph"), report.get("time")
         self.positions.add(now, time.time(), fix.time)
+        gnss = _seconds(fix.time)
+        if gnss is not None:
+            self.clock.arrived(clock.boottime(), gnss)
         if first:
             where = f"{fix.lat:.6f}, {fix.lon:.6f}" if fix.lat is not None else "?"
             accuracy = f" (±{fix.eph:.0f} m)" if isinstance(fix.eph, int | float) else ""
@@ -698,9 +709,56 @@ class Session:
     def _write_log(self, report: dict) -> None:
         if self.log is None:
             return
-        record = dict(report, received=local_stamp())
+        record = dict(report, received=local_stamp(), received_boottime=clock.boottime())
+        if self.boot_id is not None:
+            record["boot_id"] = self.boot_id
         self.log.write(json.dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n")
         self.log.flush()
+
+    # --- the clock -----------------------------------------------------------
+
+    def _log_clock(self, **found: float) -> None:
+        """The clock's own line in the log: whether NTP keeps it, since when, and what moved."""
+        report = {"class": "CLOCK", "synchronized": clock.synchronized()}
+        synced = clock.last_sync()
+        if synced is not None:
+            report["last_sync"] = synced
+        self._write_log(report | {name: round(value, 3) for name, value in found.items()})
+
+    def _tick_clock(self, now: float) -> None:
+        moved = self.clock.moved(clock.offset())
+        if moved is not None:
+            way = "forward" if moved > 0 else "back"
+            self.console.event(
+                f"The laptop's clock was moved {abs(moved):.1f} s {way}.\n"
+                '"received" jumps there; "received_boottime" and the GNSS "time" do not.',
+                WARN,
+            )
+            self._log_clock(moved_s=moved)
+        if now < self.next_clock_check:
+            return
+        self.next_clock_check = now + CLOCK_EVERY
+        synchronized = clock.synchronized()
+        if synchronized is False and self.synchronized is not False:
+            self.console.event(
+                "The laptop's clock is not synchronized.\n"
+                "To synchronize it, with a network: `sudo timedatectl set-ntp true`",
+                WARN,
+            )
+        elif synchronized and self.synchronized is False:
+            self.console.event("The laptop's clock is synchronized again.", GOOD)
+        self.synchronized = synchronized
+        shift = self.clock.minute()
+        if shift is None:
+            self._log_clock()
+            return
+        self.console.event(
+            f"Positions now arrive {abs(shift):.1f} s {'later' if shift > 0 else 'sooner'} after "
+            "their GNSS time than a minute ago.\n"
+            "Either the phone's GNSS time jumped, or it changed how long it holds them back.",
+            WARN,
+        )
+        self._log_clock(arrival_shift_s=shift)
 
     # --- hints and status ----------------------------------------------------
 

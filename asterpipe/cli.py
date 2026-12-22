@@ -79,7 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--log",
         type=Path,
         metavar="FILE",
-        help="append gpsd's TPV reports to this JSON Lines file, with the local arrival time",
+        help="append gpsd's TPV reports to this JSON Lines file, with the local arrival time, and "
+        "what the laptop's clock was doing",
     )
     up.add_argument("--log-sky", action="store_true", help="log the SKY reports too")
     up.add_argument(

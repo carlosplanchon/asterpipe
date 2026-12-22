@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from helpers import fix_pair, free_port, now_utc
@@ -93,6 +94,16 @@ def test_udp_sentences_without_line_endings_reach_gpsd(tmp_path):
     fixes = [record for record in _records(log) if record.get("mode", 0) >= 2]
     assert fixes, output
     assert all(record["class"] == "TPV" and "received" in record for record in fixes)
+    clocks = [record for record in _records(log) if record["class"] == "CLOCK"]
+    assert len(clocks) >= 2  # one at the start, one at the end
+    assert _records(log)[0]["class"] == _records(log)[-1]["class"] == "CLOCK"
+    assert all("synchronized" in record for record in clocks)
+    # And by the clock that nothing sets, which is what lines the log up with Enodia's.
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    assert all(record["boot_id"] == boot for record in fixes)
+    arrivals = [record["received_boottime"] for record in fixes]
+    assert arrivals == sorted(arrivals)
+    assert 0 <= time.clock_gettime(time.CLOCK_BOOTTIME) - arrivals[0] < 60
     assert fixes[0]["lat"] == pytest.approx(-34.866667, abs=1e-5)
     assert "First fix 3D" in output
     assert running["feed"]["sentences"] >= 2

@@ -167,10 +167,18 @@ they are off whenever the output goes to a file or a pipe.
 
 ## The logs
 
-- **`--log gps.jsonl`** appends one JSON object per gpsd TPV report. Asterpipe adds
+- **`--log gps.jsonl`** appends one JSON object per gpsd TPV report, and the clock's own. Asterpipe adds
   `received`, the local arrival time with milliseconds and a UTC offset. The `time` field
   gives the GNSS time in UTC. Some reports have no fix (`mode` 1), and the first may
   lack `time` until gpsd knows the date.
+  It also adds `received_boottime`, the same arrival in seconds since the laptop started, and
+  `boot_id`, which says which start. Nothing sets that clock, so it lines this log up with
+  another one from the same laptop even if NTP moves the time of day halfway through.
+  A line of class `CLOCK` at the start, every minute and at the end says whether the clock is
+  `synchronized` and, with systemd-timesyncd, when it last was (`last_sync`). If the clock is
+  set during the session, `moved_s` says by how much. If positions start arriving over 2 s
+  later or sooner than the minute before, `arrival_shift_s` says so: the phone's GNSS time
+  jumped, or it holds them back differently. `asterpipe up` warns of each, log or no log.
 - **`--log-sky`** includes SKY reports (satellites and DOP) in the same log.
 - **`--raw nmea.txt`** appends each NMEA sentence preceded by its arrival time and a tab.
 
@@ -183,7 +191,8 @@ jq -c 'select(.mode >= 2) | {received, time, lat, lon, eph}' gps.jsonl
 **Geotagging measurements.** To match a sensor reading to a position, convert the
 reading's timestamp to UTC and compare it with `time`. Synchronize the clock that
 timestamps the readings. If you record them on the laptop, `asterpipe doctor` checks
-that clock. At walking pace, a one-second mismatch can shift a reading by about 1.4 m.
+that clock. If they also carry `CLOCK_BOOTTIME`, as Enodia's do, match them through
+`received_boottime` instead: `enodia --geotag` does. At walking pace, a one-second mismatch can shift a reading by about 1.4 m.
 The fix itself may be off by several metres. Check `eph` for the estimated horizontal
 error when available.
 
